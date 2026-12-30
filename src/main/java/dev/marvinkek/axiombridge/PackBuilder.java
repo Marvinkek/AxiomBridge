@@ -84,6 +84,12 @@ final class PackBuilder {
         return true;
     }
 
+    /** Grows with every build, so clients reload the pack. Bedrock refuses to join if a part is very large. */
+    static List<Integer> version(long millis) {
+        long minutes = millis / 60_000 - 29_453_760; // since 2026-01-01
+        return List.of(1, (int) (minutes / 1440), (int) (minutes % 1440));
+    }
+
     private static int tint(int argb) {
         int r = (argb >> 16 & 255) * (TINT >> 16 & 255) / 255;
         int g = (argb >> 8 & 255) * (TINT >> 8 & 255) / 255;
@@ -118,14 +124,15 @@ final class PackBuilder {
     }
 
     /** Writes the pack into Geyser's packs folder and the mappings next to it. */
-    void write(Path geyser, int version) throws IOException {
+    void write(Path geyser) throws IOException {
+        List<Integer> version = version(System.currentTimeMillis());
         put("manifest.json", Map.of("format_version", 2,
                 "header", Map.of("name", "Axiom Bridge", "description", "Block displays for Bedrock players",
                         "uuid", UUID.nameUUIDFromBytes("axiombridge".getBytes(StandardCharsets.UTF_8)).toString(),
-                        "version", List.of(1, 0, version), "min_engine_version", List.of(1, 21, 0)),
+                        "version", version, "min_engine_version", List.of(1, 21, 0)),
                 "modules", List.of(Map.of("type", "resources",
                         "uuid", UUID.nameUUIDFromBytes("axiombridge-module".getBytes(StandardCharsets.UTF_8)).toString(),
-                        "version", List.of(1, 0, version)))));
+                        "version", version))));
         put("textures/item_texture.json", Map.of("resource_pack_name", "axiombridge", "texture_name", "atlas.items",
                 "texture_data", Map.of("axiombridge", Map.of("textures", "textures/items/barrier"))));
         Files.createDirectories(geyser.resolve("packs"));

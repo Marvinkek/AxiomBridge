@@ -233,7 +233,7 @@ public final class AxiomBridge extends JavaPlugin {
                     skipped.add(block);
                 }
             }
-            pack.write(geyser.toPath(), (int) (System.currentTimeMillis() / 1000 % 1_000_000_000));
+            pack.write(geyser.toPath());
             YamlConfiguration list = new YamlConfiguration();
             list.set("ids", done.stream().sorted().toList());
             list.save(new File(getDataFolder(), "built.yml"));
