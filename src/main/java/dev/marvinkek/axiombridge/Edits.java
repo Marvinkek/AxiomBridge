@@ -1,7 +1,10 @@
 package dev.marvinkek.axiombridge;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -137,17 +140,118 @@ final class Edits {
         });
     }
 
-    /** A filled ball, the brush. */
-    static void sphere(Block centre, int radius, BlockData with) {
+    enum Shape3d { SPHERE, CYLINDER, PYRAMID }
+
+    /** Whether a point of a shape that fills a box counts, each coordinate from -1 to 1. */
+    static boolean inside(Shape3d shape, double x, double y, double z) {
+        return switch (shape) {
+            case SPHERE -> x * x + y * y + z * z <= 1;
+            case CYLINDER -> x * x + z * z <= 1;
+            case PYRAMID -> Math.max(Math.abs(x), Math.abs(z)) <= (1 - y) / 2 + 1e-9;
+        };
+    }
+
+    static void shape(World world, BoundingBox box, Shape3d shape, BlockData with) {
+        forEach(world, box, block -> {
+            if (inside(shape, (block.getX() + 0.5 - box.getCenterX()) / box.getWidthX() * 2,
+                    (block.getY() + 0.5 - box.getCenterY()) / box.getHeight() * 2,
+                    (block.getZ() + 0.5 - box.getCenterZ()) / box.getWidthZ() * 2)) {
+                block.setBlockData(with, false);
+            }
+        });
+    }
+
+    static void line(Block from, Block to, BlockData with) {
+        Vector step = new Vector(to.getX() - from.getX(), to.getY() - from.getY(), to.getZ() - from.getZ());
+        int steps = Math.max(1, (int) Math.max(Math.abs(step.getX()),
+                Math.max(Math.abs(step.getY()), Math.abs(step.getZ()))));
+        for (int i = 0; i <= steps; i++) {
+            from.getRelative((int) Math.round(step.getX() * i / steps), (int) Math.round(step.getY() * i / steps),
+                    (int) Math.round(step.getZ() * i / steps)).setBlockData(with, false);
+        }
+    }
+
+    /** Lays the block on top of every solid block that has air above. */
+    static void overlay(World world, BoundingBox box, BlockData with) {
+        List<Block> tops = new ArrayList<>();
+        forEach(world, box, block -> {
+            if (block.getType().isAir() && block.getRelative(0, -1, 0).getType().isSolid()) {
+                tops.add(block);
+            }
+        });
+        tops.forEach(block -> block.setBlockData(with, false));
+    }
+
+    enum Brush { BALL, CUBE, DISC, ERASE, PAINT, SMOOTH }
+
+    /** One dab of a brush. */
+    static void brush(Block centre, int radius, Brush brush, BlockData with) {
+        if (brush == Brush.SMOOTH) {
+            smooth(centre, radius);
+            return;
+        }
         for (int x = -radius; x <= radius; x++) {
             for (int y = -radius; y <= radius; y++) {
                 for (int z = -radius; z <= radius; z++) {
-                    if (x * x + y * y + z * z <= radius * radius + radius) {
-                        centre.getRelative(x, y, z).setBlockData(with, false);
+                    boolean round = x * x + y * y + z * z <= radius * radius + radius;
+                    Block block = centre.getRelative(x, y, z);
+                    switch (brush) {
+                        case CUBE -> block.setBlockData(with, false);
+                        case DISC -> {
+                            if (y == 0 && round) {
+                                block.setBlockData(with, false);
+                            }
+                        }
+                        case ERASE -> {
+                            if (round) {
+                                block.setType(Material.AIR, false);
+                            }
+                        }
+                        case PAINT -> {
+                            if (round && !block.getType().isAir()) {
+                                block.setBlockData(with, false);
+                            }
+                        }
+                        default -> {
+                            if (round) {
+                                block.setBlockData(with, false);
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    /** Rounds off bumps and fills holes: a block stays if most of its 27 neighbours, itself included, are solid. */
+    private static void smooth(Block centre, int radius) {
+        Map<Block, BlockData> changes = new LinkedHashMap<>();
+        for (int x = -radius; x <= radius; x++) {
+            for (int y = -radius; y <= radius; y++) {
+                for (int z = -radius; z <= radius; z++) {
+                    if (x * x + y * y + z * z > radius * radius + radius) {
+                        continue;
+                    }
+                    Block block = centre.getRelative(x, y, z);
+                    Map<BlockData, Integer> around = new LinkedHashMap<>();
+                    int solid = 0;
+                    for (int i = 0; i < 27; i++) {
+                        Block near = block.getRelative(i % 3 - 1, i / 3 % 3 - 1, i / 9 - 1);
+                        if (near.getType().isSolid()) {
+                            solid++;
+                            around.merge(near.getBlockData(), 1, Integer::sum);
+                        }
+                    }
+                    if (solid >= 14 && block.getType().isAir()) {
+                        changes.put(block, Collections.max(around.entrySet(), Map.Entry.comparingByValue()).getKey());
+                    } else if (solid < 14 && block.getType().isSolid()) {
+                        changes.put(block, Material.AIR.createBlockData());
+                    }
+                }
+            }
+        }
+        // Applied afterwards, so that one change does not influence the next.
+        changes.forEach((block, data) -> block.setBlockData(data, false));
     }
 
     private static void forEach(World world, BoundingBox box, java.util.function.Consumer<Block> action) {

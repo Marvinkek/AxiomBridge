@@ -1,6 +1,7 @@
 package dev.marvinkek.axiombridge;
 
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
@@ -13,6 +14,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
@@ -42,36 +44,67 @@ final class Editor implements Listener {
     private static final int MAX_BLOCKS = 100_000;
     private static final int HISTORY = 20;
 
+    /** Every button of the menu, with its slot. */
     enum Tool {
-        MOVE(Material.PISTON, "Move", "The selection goes [distance] blocks the way you look"),
-        STACK(Material.SCAFFOLDING, "Stack", "Repeats the selection [distance] times the way you look"),
-        COPY(Material.PAPER, "Copy", "Remembers the blocks of the selection"),
-        PASTE(Material.WRITABLE_BOOK, "Paste", "Puts the copy where you stand"),
-        DELETE(Material.BARRIER, "Delete", "Removes blocks and displays"),
-        FILL(Material.BUCKET, "Fill", "Fills with the chosen block"),
-        REPLACE(Material.HOPPER, "Replace", "Point 1's block type becomes the chosen block"),
-        WALLS(Material.BRICK_WALL, "Walls", "Four walls of the chosen block"),
-        HOLLOW(Material.GLASS, "Hollow", "Empties the inside"),
-        ROTATE(Material.COMPASS, "Rotate", "Turns the blocks a quarter clockwise"),
-        MIRROR(Material.IRON_BARS, "Mirror", "Flips the blocks across the way you look"),
-        UNDO(Material.ARROW, "Undo", "Takes the last edit back"),
-        REDO(Material.SPECTRAL_ARROW, "Redo", "Does it again"),
-        BRUSH(Material.BRUSH, "Ball brush", "Gives a brush that paints balls of the chosen block"),
-        POINT1(Material.LIME_DYE, "Point 1 here", "Where you stand"),
-        POINT2(Material.RED_DYE, "Point 2 here", "Where you stand");
+        POINT1(1, Material.LIME_DYE, "Point 1 here", "Where you stand"),
+        POINT2(2, Material.RED_DYE, "Point 2 here", "Where you stand"),
+        EXPAND(3, Material.SLIME_BALL, "Expand", "Grows the selection [distance] the way you look"),
+        CONTRACT(4, Material.CLAY_BALL, "Contract", "Shrinks the selection from the side you look at"),
+        CLEAR(5, Material.MILK_BUCKET, "Deselect", "Forgets both points"),
+        UNDO(7, Material.ARROW, "Undo", "Takes the last edit back"),
+        REDO(8, Material.SPECTRAL_ARROW, "Redo", "Does it again"),
+        MOVE(10, Material.PISTON, "Move", "[distance] blocks the way you look"),
+        STACK(11, Material.SCAFFOLDING, "Stack", "Repeats the selection [distance] times"),
+        COPY(12, Material.PAPER, "Copy", "Remembers the blocks"),
+        PASTE(13, Material.WRITABLE_BOOK, "Paste", "Puts the copy where you stand"),
+        DELETE(14, Material.BARRIER, "Delete", "Removes blocks and displays"),
+        ROTATE(15, Material.COMPASS, "Rotate", "A quarter clockwise"),
+        MIRROR(16, Material.IRON_BARS, "Mirror", "Flips across the way you look"),
+        FILL(19, Material.BUCKET, "Fill", "Fills with the chosen block"),
+        REPLACE(20, Material.HOPPER, "Replace", "Point 1's block type becomes the chosen block"),
+        WALLS(21, Material.BRICK_WALL, "Walls", "Four walls"),
+        HOLLOW(22, Material.GLASS, "Hollow", "Empties the inside"),
+        OVERLAY(23, Material.MOSS_CARPET, "Overlay", "One layer on top of the ground"),
+        SPHERE(28, Material.SNOWBALL, "Sphere", "A ball filling the selection"),
+        CYLINDER(29, Material.OAK_LOG, "Cylinder", "Standing, filling the selection"),
+        PYRAMID(30, Material.SANDSTONE_STAIRS, "Pyramid", "Filling the selection"),
+        LINE(31, Material.STRING, "Line", "From point 1 to point 2"),
+        BALL_BRUSH(37, Material.BRUSH, "Ball brush", "Paints balls"),
+        CUBE_BRUSH(38, Material.BRUSH, "Cube brush", "Paints cubes"),
+        DISC_BRUSH(39, Material.BRUSH, "Disc brush", "Paints flat circles"),
+        ERASE_BRUSH(40, Material.BRUSH, "Eraser", "Removes a ball"),
+        PAINT_BRUSH(41, Material.BRUSH, "Recolour brush", "Changes blocks that are there"),
+        SMOOTH_BRUSH(42, Material.BRUSH, "Smooth brush", "Rounds off bumps and fills holes");
 
+        private final int slot;
         private final Material icon;
         private final String title;
         private final String hint;
 
-        Tool(Material icon, String title, String hint) {
+        Tool(int slot, Material icon, String title, String hint) {
+            this.slot = slot;
             this.icon = icon;
             this.title = title;
             this.hint = hint;
         }
+
+        /** The brush this button hands out, or null. */
+        Edits.Brush brush() {
+            return name().endsWith("_BRUSH")
+                    ? Edits.Brush.valueOf(name().substring(0, name().length() - "_BRUSH".length())) : null;
+        }
+
+        static Tool at(int slot) {
+            for (Tool tool : values()) {
+                if (tool.slot == slot) {
+                    return tool;
+                }
+            }
+            return null;
+        }
     }
 
-    private static final int LESS = 20, DISTANCE = 22, MORE = 24, CHOSEN = 26;
+    private static final int SIZE = 54, LESS = 48, DISTANCE = 49, MORE = 50, CHOSEN = 45, INFO = 53;
 
     private static final class State {
         final Location[] corners = new Location[2];
@@ -80,6 +113,7 @@ final class Editor implements Listener {
         Structure clipboard;
         BlockData chosen = Material.STONE.createBlockData();
         int distance = 1;
+        int radius = 3;
     }
 
     private static final class Menu implements InventoryHolder {
@@ -137,50 +171,127 @@ final class Editor implements Listener {
             event.setCancelled(true);
             Block target = player.getTargetBlockExact(64);
             if (target != null) {
-                paint(player, target);
+                paint(player, target, Edits.Brush.valueOf(
+                        item.getPersistentDataContainer().get(brush, PersistentDataType.STRING)));
             }
         }
     }
 
-    private void paint(Player player, Block target) {
+    private void paint(Player player, Block target, Edits.Brush kind) {
         State state = state(player);
-        // distance doubles as the brush radius.
-        int radius = Math.min(state.distance, 8);
+        int radius = state.radius;
         BoundingBox area = BoundingBox.of(target.getRelative(-radius, -radius, -radius),
                 target.getRelative(radius, radius, radius));
         remember(state, Edits.snapshot(target.getWorld(), area));
-        Edits.sphere(target, radius, state.chosen);
+        Edits.brush(target, radius, kind, state.chosen);
     }
 
     void set(Player player, int corner, Location at) {
         state(player).corners[corner] = at.toBlockLocation();
-        player.sendMessage("Point " + (corner + 1) + ": " + at.getBlockX() + " " + at.getBlockY() + " "
-                + at.getBlockZ());
+        player.sendMessage(Component.text("Point " + (corner + 1) + ": " + at.getBlockX() + " " + at.getBlockY()
+                + " " + at.getBlockZ(), corner == 0 ? NamedTextColor.GREEN : NamedTextColor.RED));
+        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.6f, corner == 0 ? 1.2f : 1.8f);
     }
 
     void open(Player player) {
         Menu menu = new Menu();
-        menu.inventory = Bukkit.createInventory(menu, 27, Component.text("AxiomBridge"));
+        menu.inventory = Bukkit.createInventory(menu, SIZE, Component.text("AxiomBridge", NamedTextColor.DARK_PURPLE,
+                TextDecoration.BOLD));
         draw(menu.inventory, state(player));
         player.openInventory(menu.inventory);
+        player.playSound(player.getLocation(), Sound.BLOCK_ENDER_CHEST_OPEN, 0.4f, 1.6f);
     }
 
     private static void draw(Inventory menu, State state) {
-        for (Tool tool : Tool.values()) {
-            menu.setItem(tool.ordinal(), icon(tool.icon, tool.title, tool.hint));
+        // One colour per row: selection, move, build, shapes, brushes, settings.
+        Material[] rows = {Material.LIME_STAINED_GLASS_PANE, Material.LIGHT_BLUE_STAINED_GLASS_PANE,
+                Material.ORANGE_STAINED_GLASS_PANE, Material.YELLOW_STAINED_GLASS_PANE,
+                Material.PURPLE_STAINED_GLASS_PANE, Material.GRAY_STAINED_GLASS_PANE};
+        for (int slot = 0; slot < SIZE; slot++) {
+            menu.setItem(slot, icon(rows[slot / 9], " ", null));
         }
-        menu.setItem(LESS, icon(Material.STONE_BUTTON, "Distance -1", "Sneak: -10"));
-        menu.setItem(DISTANCE, icon(Material.REPEATER, "Distance: " + state.distance, "Also the brush radius (max 8)"));
-        menu.setItem(MORE, icon(Material.OAK_BUTTON, "Distance +1", "Sneak: +10"));
-        menu.setItem(CHOSEN, icon(state.chosen.getPlacementMaterial(), "Chosen block",
-                "Tap a block in your own inventory to change it"));
+        for (Tool tool : Tool.values()) {
+            menu.setItem(tool.slot, icon(tool.icon, tool.title, tool.hint));
+        }
+        menu.setItem(LESS, icon(Material.STONE_BUTTON, "Less", "Distance; right click: brush size. Shift: 10"));
+        menu.setItem(DISTANCE, icon(Material.REPEATER, "Distance " + state.distance + ", brush " + state.radius,
+                "Used by move, stack, expand and brushes"));
+        menu.setItem(MORE, icon(Material.OAK_BUTTON, "More", "Distance; right click: brush size. Shift: 10"));
+        ItemStack chosen = icon(state.chosen.getPlacementMaterial(), "Chosen block",
+                "Tap a block in your own inventory to change it");
+        chosen.editMeta(meta -> meta.setEnchantmentGlintOverride(true));
+        menu.setItem(CHOSEN, chosen);
+        BoundingBox box = selection(state);
+        menu.setItem(INFO, icon(Material.MAP, box == null ? "Nothing selected" : describe(box),
+                box == null ? "Set point 1 and point 2" : "Current selection"));
+    }
+
+    private static BoundingBox selection(State state) {
+        Location one = state.corners[0];
+        Location two = state.corners[1];
+        return one == null || two == null || one.getWorld() != two.getWorld() ? null
+                : BoundingBox.of(one.getBlock(), two.getBlock());
+    }
+
+    private static String describe(BoundingBox box) {
+        return (int) box.getWidthX() + " x " + (int) box.getHeight() + " x " + (int) box.getWidthZ() + " = "
+                + (long) box.getVolume() + " blocks";
+    }
+
+    /** Called a few times a second: outlines, previews and the status line for whoever holds a tool. */
+    void show() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            State state = states.get(player.getUniqueId());
+            ItemStack item = player.getInventory().getItemInMainHand();
+            boolean holdsWand = !item.isEmpty() && item.getPersistentDataContainer().has(wand);
+            boolean holdsBrush = !item.isEmpty() && item.getPersistentDataContainer().has(brush);
+            if (!holdsWand && !holdsBrush || !player.hasPermission("axiombridge.admin")) {
+                continue;
+            }
+            if (state == null) {
+                state = state(player);
+            }
+            if (holdsBrush) {
+                Block target = player.getTargetBlockExact(64);
+                if (target != null) {
+                    int radius = state.radius;
+                    Outline.draw(player, BoundingBox.of(target.getRelative(-radius, -radius, -radius),
+                            target.getRelative(radius, radius, radius)), Outline.BRUSH, 0.8f);
+                }
+                player.sendActionBar(Component.text("Brush " + state.radius + "  |  "
+                        + state.chosen.getMaterial().getKey().getKey(), NamedTextColor.LIGHT_PURPLE));
+                continue;
+            }
+            for (int i = 0; i < 2; i++) {
+                Location corner = state.corners[i];
+                if (corner != null && corner.getWorld() == player.getWorld()) {
+                    Outline.draw(player, BoundingBox.of(corner.getBlock()).expand(0.03),
+                            i == 0 ? Outline.FIRST : Outline.SECOND, 1.2f);
+                }
+            }
+            BoundingBox box = selection(state);
+            if (box == null || state.corners[0].getWorld() != player.getWorld()) {
+                continue;
+            }
+            Outline.draw(player, box, Outline.SELECTION, 1f);
+            // Where "move" would put it right now.
+            Vector offset = step(player.getLocation().getDirection()).multiply(state.distance);
+            if (player.isSneaking()) {
+                Outline.draw(player, box.clone().shift(offset), Outline.PREVIEW, 0.8f);
+            }
+            player.sendActionBar(Component.text(describe(box), NamedTextColor.GOLD)
+                    .append(Component.text(player.isSneaking() ? "  |  blue: after move " + state.distance
+                            : "  |  sneak: preview", NamedTextColor.AQUA)));
+        }
     }
 
     private static ItemStack icon(Material material, String title, String hint) {
         ItemStack item = ItemStack.of(material.isItem() && !material.isAir() ? material : Material.STRUCTURE_VOID);
         item.editMeta(meta -> {
             meta.displayName(Component.text(title, NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false));
-            meta.lore(List.of(Component.text(hint, NamedTextColor.GRAY)));
+            if (hint != null) {
+                meta.lore(List.of(Component.text(hint, NamedTextColor.GRAY)));
+            }
         });
         return item;
     }
@@ -207,12 +318,16 @@ final class Editor implements Listener {
                 draw(event.getInventory(), state);
             }
         } else if (slot == LESS || slot == MORE) {
-            int step = (player.isSneaking() || event.isShiftClick() ? 10 : 1) * (slot == LESS ? -1 : 1);
-            state.distance = Math.clamp(state.distance + step, 1, 100);
+            int step = (event.isShiftClick() ? 10 : 1) * (slot == LESS ? -1 : 1);
+            if (event.isRightClick()) {
+                state.radius = Math.clamp(state.radius + step, 1, 8);
+            } else {
+                state.distance = Math.clamp(state.distance + step, 1, 100);
+            }
             draw(event.getInventory(), state);
-        } else if (slot >= 0 && slot < Tool.values().length) {
+        } else if (Tool.at(slot) != null) {
             player.closeInventory();
-            run(player, Tool.values()[slot]);
+            run(player, Tool.at(slot));
         }
     }
 
@@ -231,15 +346,52 @@ final class Editor implements Listener {
 
     void run(Player player, Tool tool) {
         State state = state(player);
+        if (tool.brush() != null) {
+            ItemStack item = tool(Material.BRUSH, brush, tool.title);
+            item.editMeta(meta -> meta.getPersistentDataContainer().set(brush, PersistentDataType.STRING,
+                    tool.brush().name()));
+            player.getInventory().addItem(item);
+            return;
+        }
         switch (tool) {
             case POINT1 -> set(player, 0, player.getLocation());
             case POINT2 -> set(player, 1, player.getLocation());
+            case CLEAR -> Arrays.fill(state.corners, null);
+            case EXPAND, CONTRACT -> resize(player, state, tool == Tool.EXPAND);
             case UNDO -> history(player, state.undo, state.redo);
             case REDO -> history(player, state.redo, state.undo);
-            case BRUSH -> player.getInventory().addItem(tool(Material.BRUSH, brush, "Ball brush"));
             case PASTE -> paste(player, state);
             default -> edit(player, state, tool);
         }
+    }
+
+    private void resize(Player player, State state, boolean grow) {
+        BoundingBox box = selection(state);
+        if (box == null) {
+            player.sendMessage("Set point 1 and point 2 first.");
+            return;
+        }
+        BoundingBox result = resized(box, step(player.getLocation().getDirection()), grow ? state.distance
+                : -state.distance);
+        World world = state.corners[0].getWorld();
+        state.corners[0] = result.getMin().toLocation(world);
+        state.corners[1] = result.getMax().subtract(new Vector(1, 1, 1)).toLocation(world);
+        player.sendMessage(describe(result));
+    }
+
+    /** Moves the face that points that way by {@code by} blocks, never below one block. */
+    static BoundingBox resized(BoundingBox box, Vector direction, int by) {
+        double[] min = {box.getMinX(), box.getMinY(), box.getMinZ()};
+        double[] max = {box.getMaxX(), box.getMaxY(), box.getMaxZ()};
+        double[] way = {direction.getX(), direction.getY(), direction.getZ()};
+        for (int axis = 0; axis < 3; axis++) {
+            if (way[axis] > 0) {
+                max[axis] = Math.max(min[axis] + 1, max[axis] + by);
+            } else if (way[axis] < 0) {
+                min[axis] = Math.min(max[axis] - 1, min[axis] - by);
+            }
+        }
+        return new BoundingBox(min[0], min[1], min[2], max[0], max[1], max[2]);
     }
 
     private void history(Player player, Deque<Edits.Snapshot> from, Deque<Edits.Snapshot> to) {
@@ -320,10 +472,15 @@ final class Editor implements Listener {
             case REPLACE -> Edits.replace(world, box, target, state.chosen);
             case WALLS -> Edits.walls(world, box, state.chosen);
             case HOLLOW -> Edits.hollow(world, box);
+            case OVERLAY -> Edits.overlay(world, box, state.chosen);
+            case SPHERE, CYLINDER, PYRAMID -> Edits.shape(world, box, Edits.Shape3d.valueOf(tool.name()),
+                    state.chosen);
+            case LINE -> Edits.line(one.getBlock(), two.getBlock(), state.chosen);
             case ROTATE -> Edits.rotate(world, box);
             case MIRROR -> Edits.mirror(world, box, direction.getX() != 0);
             default -> throw new IllegalStateException(tool.name());
         }
-        player.sendMessage("Done. Undo takes it back.");
+        player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.5f, 1.4f);
+        player.sendActionBar(Component.text(tool.title + " done. Undo takes it back.", NamedTextColor.GREEN));
     }
 }

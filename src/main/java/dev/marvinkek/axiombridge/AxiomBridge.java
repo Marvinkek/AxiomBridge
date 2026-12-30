@@ -58,6 +58,7 @@ public final class AxiomBridge extends JavaPlugin {
         File list = new File(getDataFolder(), "built.yml");
         built = new HashSet<>(YamlConfiguration.loadConfiguration(list).getStringList("ids"));
         getServer().getScheduler().runTaskTimer(this, this::tick, 40, 100);
+        getServer().getScheduler().runTaskTimer(this, editor::show, 20, 5);
     }
 
     @Override
@@ -199,7 +200,7 @@ public final class AxiomBridge extends JavaPlugin {
             return true;
         }
         for (Editor.Tool tool : Editor.Tool.values()) {
-            if (tool.name().equalsIgnoreCase(action.replace("pos", "point"))) {
+            if (tool.name().equalsIgnoreCase(action.replace("pos", "point").replace("brush", action.equals("brush") ? "ball_brush" : "brush"))) {
                 if (args.length > 1 && args[1].matches("\\d{1,3}")) {
                     editor.distance(player, Integer.parseInt(args[1]));
                 }

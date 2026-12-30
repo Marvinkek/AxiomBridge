@@ -12,9 +12,20 @@ shows it to Bedrock players only. Java players and your world stay as they are.
 For operators, from Bedrock or Java. Get the selection stick with `/axiombridge wand`: hit a block for point 1, use it
 on a block for point 2, **sneak and use** for the menu.
 
-Menu: move, stack, copy, paste, delete, fill, replace, walls, hollow, rotate, mirror, ball brush, undo and redo
-(20 steps). Every tool is also a command, for example `/axiombridge move 5`. Move, stack, delete, undo and redo take
-displays along; rotate, mirror, copy and paste work on blocks only. At most 100,000 blocks, history until restart.
+While you hold the stick, the selection glows: point 1 green, point 2 red, the box gold, and while you sneak a blue
+preview of where **move** would put it. A status line shows its size.
+
+| Menu row | Tools |
+|---|---|
+| Selection | point 1 and 2, expand, contract, deselect, undo, redo |
+| Move | move, stack, copy, paste, delete, rotate, mirror |
+| Build | fill, replace, walls, hollow, overlay |
+| Shapes | sphere, cylinder, pyramid, line |
+| Brushes | ball, cube, disc, eraser, recolour, smooth (with a purple preview) |
+
+Every tool is also a command, for example `/axiombridge move 5` or `/axiombridge sphere`. Move, stack, delete, undo
+and redo take displays along; rotate, mirror, copy and paste work on blocks only. At most 100,000 blocks, 20 steps of
+undo until restart.
 
 This is its own tool, not the Axiom mod: Bedrock cannot load mods.
 

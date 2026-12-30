@@ -6,7 +6,7 @@ description: Shows block displays to Bedrock players and lets them select, move 
 softdepend: [floodgate, Geyser-Spigot]
 commands:
   axiombridge:
-    usage: /axiombridge <menu|wand|pos1|pos2|move|stack|copy|paste|delete|fill|replace|walls|hollow|rotate|mirror|brush|undo|redo> [n] or <build|reload>
+    usage: /axiombridge <menu|wand|pos1|pos2|expand|contract|clear|move|stack|copy|paste|delete|rotate|mirror|fill|replace|walls|hollow|overlay|sphere|cylinder|pyramid|line|brush|undo|redo> [n] or <build|reload>
     permission: axiombridge.admin
 permissions:
   axiombridge.admin:
