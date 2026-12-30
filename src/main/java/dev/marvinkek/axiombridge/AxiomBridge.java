@@ -40,8 +40,12 @@ public final class AxiomBridge extends JavaPlugin {
     private Set<String> built = new HashSet<>();
     private final Map<UUID, ItemDisplay> copies = new HashMap<>();
 
+    private Editor editor;
+
     @Override
     public void onEnable() {
+        editor = new Editor(this);
+        getServer().getPluginManager().registerEvents(editor, this);
         saveDefaultConfig();
         try {
             File file = new File(getDataFolder(), "seen.yml");
@@ -92,8 +96,12 @@ public final class AxiomBridge extends JavaPlugin {
                 }
                 for (Player player : world.getPlayers()) {
                     if (isBedrock(player)) {
-                        player.showEntity(this, copies.computeIfAbsent(original.getUniqueId(),
-                                key -> copy(original, id)));
+                        ItemDisplay copy = copies.computeIfAbsent(original.getUniqueId(), key -> copy(original, id));
+                        Location wanted = place(original);
+                        if (!copy.getLocation().equals(wanted)) {
+                            copy.teleport(wanted);
+                        }
+                        player.showEntity(this, copy);
                     }
                 }
             }
@@ -132,8 +140,7 @@ public final class AxiomBridge extends JavaPlugin {
     }
 
     private ItemDisplay copy(BlockDisplay original, String id) {
-        Location at = original.getLocation().add(0, getConfig().getDouble("y-offset"), 0);
-        at.setYaw(at.getYaw() + (float) getConfig().getDouble("yaw-offset"));
+        Location at = place(original);
         ItemStack item = ItemStack.of(Material.PAPER);
         item.editMeta(meta -> meta.setItemModel(new NamespacedKey("axiombridge", id)));
         return at.getWorld().spawn(at, ItemDisplay.class, display -> {
@@ -143,10 +150,18 @@ public final class AxiomBridge extends JavaPlugin {
         });
     }
 
+    private Location place(BlockDisplay original) {
+        Location at = original.getLocation().add(0, getConfig().getDouble("y-offset"), 0);
+        at.setYaw(at.getYaw() + (float) getConfig().getDouble("yaw-offset"));
+        return at;
+    }
+
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        String action = args.length == 1 ? args[0] : "";
-        if (action.equals("reload")) {
+        String action = args.length == 0 ? "" : args[0];
+        if (sender instanceof Player player && edit(player, action, args)) {
+            tick();
+        } else if (action.equals("reload")) {
             reloadConfig();
             removeCopies();
             sender.sendMessage("AxiomBridge reloaded.");
@@ -157,6 +172,28 @@ public final class AxiomBridge extends JavaPlugin {
             return false;
         }
         return true;
+    }
+
+    /** wand, menu, or the name of a tool, optionally followed by the distance. */
+    private boolean edit(Player player, String action, String[] args) {
+        if (action.equals("wand")) {
+            player.getInventory().addItem(editor.wand());
+            return true;
+        }
+        if (action.equals("menu") || action.isEmpty()) {
+            editor.open(player);
+            return true;
+        }
+        for (Editor.Tool tool : Editor.Tool.values()) {
+            if (tool.name().equalsIgnoreCase(action.replace("pos", "point"))) {
+                if (args.length > 1 && args[1].matches("\\d{1,3}")) {
+                    editor.distance(player, Integer.parseInt(args[1]));
+                }
+                editor.run(player, tool);
+                return true;
+            }
+        }
+        return false;
     }
 
     private void build(CommandSender sender) {

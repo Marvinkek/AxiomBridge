@@ -7,6 +7,17 @@ shows it to Bedrock players only. Java players and your world stay as they are.
 
 > **Early version.** The generated models are checked on a server, but not yet confirmed in a real Bedrock client.
 
+## Editing
+
+For operators, from Bedrock or Java. Get the selection stick with `/axiombridge wand`: hit a block for point 1, use it
+on a block for point 2, **sneak and use** for the menu.
+
+Menu: move, stack, copy, paste, delete, fill, replace, walls, hollow, rotate, mirror, ball brush, undo and redo
+(20 steps). Every tool is also a command, for example `/axiombridge move 5`. Move, stack, delete, undo and redo take
+displays along; rotate, mirror, copy and paste work on blocks only. At most 100,000 blocks, history until restart.
+
+This is its own tool, not the Axiom mod: Bedrock cannot load mods.
+
 ## Requirements
 
 - Paper 26.3, Java 25
@@ -32,7 +43,7 @@ shows it to Bedrock players only. Java players and your world stay as they are.
 ## Ideas, not built
 
 - Text displays
-- An item for Bedrock players to move, rotate and scale displays
+- Rotating and scaling single displays, more brushes, symmetry
 
 Not affiliated with Axiom, Moulberry, Mojang or GeyserMC.
 
