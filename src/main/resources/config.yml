@@ -1,0 +1,3 @@
+# Fine tuning, applied by /axiombridge reload. Use it if the models sit too high, too low or face the wrong way.
+y-offset: 0.0
+yaw-offset: 0.0
