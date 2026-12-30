@@ -107,11 +107,15 @@ public final class AxiomBridge extends JavaPlugin {
             }
         }
         if (found) {
-            try {
-                seen.save(new File(getDataFolder(), "seen.yml"));
-            } catch (IOException e) {
-                getLogger().warning("Cannot save seen.yml: " + e.getMessage());
-            }
+            save();
+        }
+    }
+
+    private void save() {
+        try {
+            seen.save(new File(getDataFolder(), "seen.yml"));
+        } catch (IOException e) {
+            getLogger().warning("Cannot save seen.yml: " + e.getMessage());
         }
     }
 
@@ -166,8 +170,18 @@ public final class AxiomBridge extends JavaPlugin {
             removeCopies();
             sender.sendMessage("AxiomBridge reloaded.");
         } else if (action.equals("build")) {
-            tick();
-            build(sender);
+            sender.sendMessage("Scanning the world, this can take a while.");
+            WorldScan.run(this, chunk -> {
+                for (var entity : chunk.getEntities()) {
+                    if (entity instanceof BlockDisplay display && !seen.contains(id(display))) {
+                        remember(id(display), display);
+                    }
+                }
+            }, () -> {
+                tick();
+                save();
+                build(sender);
+            });
         } else {
             return false;
         }

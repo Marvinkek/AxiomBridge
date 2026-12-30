@@ -29,7 +29,7 @@ This is its own tool, not the Axiom mod: Bedrock cannot load mods.
 1. Put `AxiomBridge.jar` into `plugins/`.
 2. Put your Minecraft **client** jar of the same version at `plugins/AxiomBridge/client.jar`. Shapes and textures are
    read from it, this project ships none of Mojang's files.
-3. Visit the places with your builds, so their chunks are loaded, then run `/axiombridge build`.
+3. Run `/axiombridge build`. It visits every chunk that has entities, so nothing is missed.
 4. Restart the server so Geyser loads the new pack. Run `build` and restart again after you change displays.
 
 `plugins/AxiomBridge/config.yml` has `y-offset` and `yaw-offset` for fine tuning, applied by `/axiombridge reload`.
