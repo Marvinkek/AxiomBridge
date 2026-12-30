@@ -44,7 +44,7 @@ public final class AxiomBridge extends JavaPlugin {
 
     @Override
     public void onEnable() {
-        editor = new Editor(this);
+        editor = new Editor(this, () -> built.contains(PackBuilder.HIGHLIGHT));
         getServer().getPluginManager().registerEvents(editor, this);
         saveDefaultConfig();
         try {
@@ -64,6 +64,7 @@ public final class AxiomBridge extends JavaPlugin {
     @Override
     public void onDisable() {
         removeCopies();
+        editor.highlight.hideAll();
     }
 
     private void removeCopies() {
@@ -87,6 +88,10 @@ public final class AxiomBridge extends JavaPlugin {
         boolean found = false;
         for (World world : getServer().getWorlds()) {
             for (BlockDisplay original : world.getEntitiesByClass(BlockDisplay.class)) {
+                // Unsaved ones are selection marks.
+                if (!original.isPersistent()) {
+                    continue;
+                }
                 String id = id(original);
                 if (!seen.contains(id)) {
                     remember(id, original);
@@ -174,7 +179,7 @@ public final class AxiomBridge extends JavaPlugin {
             sender.sendMessage("Scanning the world, this can take a while.");
             WorldScan.run(this, chunk -> {
                 for (var entity : chunk.getEntities()) {
-                    if (entity instanceof BlockDisplay display && !seen.contains(id(display))) {
+                    if (entity instanceof BlockDisplay display && display.isPersistent() && !seen.contains(id(display))) {
                         remember(id(display), display);
                     }
                 }
@@ -236,6 +241,7 @@ public final class AxiomBridge extends JavaPlugin {
             }
             pack.write(geyser.toPath());
             YamlConfiguration list = new YamlConfiguration();
+            done.add(PackBuilder.HIGHLIGHT);
             list.set("ids", done.stream().sorted().toList());
             list.save(new File(getDataFolder(), "built.yml"));
         } catch (IOException | RuntimeException e) {
@@ -243,7 +249,7 @@ public final class AxiomBridge extends JavaPlugin {
             sender.sendMessage("Build failed, see the console.");
             return;
         }
-        sender.sendMessage("Built " + done.size() + " models. Restart the server so Geyser loads them.");
+        sender.sendMessage("Built " + (done.size() - 1) + " models. Restart the server so Geyser loads them.");
         if (!skipped.isEmpty()) {
             sender.sendMessage("No model, not shown: " + String.join(", ", skipped));
         }

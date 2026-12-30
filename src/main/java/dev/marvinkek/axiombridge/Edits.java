@@ -129,6 +129,14 @@ final class Edits {
         });
     }
 
+    static void drain(World world, BoundingBox box) {
+        forEach(world, box, block -> {
+            if (block.isLiquid()) {
+                block.setType(Material.AIR, false);
+            }
+        });
+    }
+
     /** Empties the inside, leaving a shell one block thick. */
     static void hollow(World world, BoundingBox box) {
         forEach(world, box, block -> {

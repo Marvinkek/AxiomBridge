@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "dev.marvinkek"
-version = "0.3.0"
+version = "0.4.0"
 
 val paperApi = "io.papermc.paper:paper-api:26.3.build.278-stable"
 

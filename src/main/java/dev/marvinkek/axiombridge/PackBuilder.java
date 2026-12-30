@@ -27,6 +27,8 @@ final class PackBuilder {
     private static final Map<String, String> FACES = Map.of("down", "down", "up", "up", "north", "south",
             "south", "north", "west", "east", "east", "west");
 
+    static final String HIGHLIGHT = "highlight";
+
     private final BlockModels models;
     private final Map<String, byte[]> files = new LinkedHashMap<>();
     private final List<Object> mappings = new ArrayList<>();
@@ -63,6 +65,25 @@ final class PackBuilder {
         for (BlockModels.Box box : boxes) {
             cubes.add(cube(box, textures, translation, left, scale, right));
         }
+        register(id, atlas, cubes, "entity_alphatest");
+        return true;
+    }
+
+    /** The see-through blue cube with a white rim that marks what is selected. */
+    private void addHighlight() throws IOException {
+        BufferedImage skin = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+        for (int x = 0; x < 16; x++) {
+            for (int y = 0; y < 16; y++) {
+                skin.setRGB(x, y, x == 0 || y == 0 || x == 15 || y == 15 ? 0xD0FFFFFF : 0x60409CFF);
+            }
+        }
+        Map<String, Object> face = Map.of("uv", new int[] {0, 0}, "uv_size", new int[] {16, 16});
+        register(HIGHLIGHT, skin, List.of(Map.of("origin", new int[] {0, 8, -16}, "size", new int[] {16, 16, 16},
+                "uv", Map.of("north", face, "south", face, "east", face, "west", face, "up", face, "down", face))),
+                "entity_alphablend");
+    }
+
+    private void register(String id, BufferedImage atlas, List<?> cubes, String material) throws IOException {
         ByteArrayOutputStream png = new ByteArrayOutputStream();
         ImageIO.write(atlas, "png", png);
         files.put("textures/axiombridge/" + id + ".png", png.toByteArray());
@@ -74,14 +95,13 @@ final class PackBuilder {
                 "bones", List.of(Map.of("name", "geyser_z", "pivot", List.of(0, 8, 0), "cubes", cubes))))));
         put("attachables/" + id + ".json", Map.of("format_version", "1.10.0", "minecraft:attachable", Map.of(
                 "description", Map.of("identifier", "axiombridge:" + id,
-                        "materials", Map.of("default", "entity_alphatest", "enchanted", "entity_alphatest_glint"),
+                        "materials", Map.of("default", material, "enchanted", "entity_alphatest_glint"),
                         "textures", Map.of("default", "textures/axiombridge/" + id,
                                 "enchanted", "textures/misc/enchanted_item_glint"),
                         "geometry", Map.of("default", "geometry.axiombridge." + id),
                         "render_controllers", List.of("controller.render.item_default")))));
         mappings.add(Map.of("type", "definition", "model", "axiombridge:" + id,
                 "bedrock_identifier", "axiombridge:" + id, "bedrock_options", Map.of("icon", "axiombridge")));
-        return true;
     }
 
     /** Grows with every build, so clients reload the pack. Bedrock refuses to join if a part is very large. */
@@ -125,6 +145,7 @@ final class PackBuilder {
 
     /** Writes the pack into Geyser's packs folder and the mappings next to it. */
     void write(Path geyser) throws IOException {
+        addHighlight();
         List<Integer> version = version(System.currentTimeMillis());
         put("manifest.json", Map.of("format_version", 2,
                 "header", Map.of("name", "Axiom Bridge", "description", "Block displays for Bedrock players",

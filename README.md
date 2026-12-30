@@ -22,6 +22,11 @@ preview of where **move** would put it. A status line shows its size.
 | Build | fill, replace, walls, hollow, overlay |
 | Shapes | sphere, cylinder, pyramid, line |
 | Brushes | ball, cube, disc, eraser, recolour, smooth (with a purple preview) |
+| More | cut, drain, display stick |
+
+Selected blocks get a see-through blue skin with a white rim (up to 250 blocks one by one, above that one box).
+The **display stick** picks a single display you look at and moves, turns, resizes, duplicates or deletes it. After
+turning or resizing, Bedrock needs a new `build`.
 
 Every tool is also a command, for example `/axiombridge move 5` or `/axiombridge sphere`. Move, stack, delete, undo
 and redo take displays along; rotate, mirror, copy and paste work on blocks only. At most 100,000 blocks, 20 steps of

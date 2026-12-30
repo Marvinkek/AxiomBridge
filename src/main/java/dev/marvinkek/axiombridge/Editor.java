@@ -18,6 +18,8 @@ import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.Display;
+import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -58,6 +60,9 @@ final class Editor implements Listener {
         COPY(12, Material.PAPER, "Copy", "Remembers the blocks"),
         PASTE(13, Material.WRITABLE_BOOK, "Paste", "Puts the copy where you stand"),
         DELETE(14, Material.BARRIER, "Delete", "Removes blocks and displays"),
+        CUT(17, Material.SHEARS, "Cut", "Copies, then deletes"),
+        DRAIN(24, Material.SPONGE, "Drain", "Removes water and lava"),
+        DISPLAY_STICK(52, Material.ECHO_SHARD, "Display stick", "Change single displays"),
         ROTATE(15, Material.COMPASS, "Rotate", "A quarter clockwise"),
         MIRROR(16, Material.IRON_BARS, "Mirror", "Flips across the way you look"),
         FILL(19, Material.BUCKET, "Fill", "Fills with the chosen block"),
@@ -114,6 +119,8 @@ final class Editor implements Listener {
         BlockData chosen = Material.STONE.createBlockData();
         int distance = 1;
         int radius = 3;
+        UUID display;
+        int edits;
     }
 
     private static final class Menu implements InventoryHolder {
@@ -125,11 +132,48 @@ final class Editor implements Listener {
         }
     }
 
+    /** The buttons of the display stick's own menu. */
+    enum Change {
+        FORWARD(10, Material.PISTON, "Move", "[distance] quarter blocks the way you look"),
+        LEFT(11, Material.CLOCK, "Turn left", "15 degrees"),
+        RIGHT(12, Material.COMPASS, "Turn right", "15 degrees"),
+        BIGGER(13, Material.SLIME_BALL, "Bigger", "By a tenth"),
+        SMALLER(14, Material.CLAY_BALL, "Smaller", "By a tenth"),
+        DUPLICATE(15, Material.PAPER, "Duplicate", "One step the way you look"),
+        REMOVE(16, Material.BARRIER, "Delete", "Removes the display"),
+        UNDO(22, Material.ARROW, "Undo", "Takes the last edit back");
+
+        private final int slot;
+        private final Material icon;
+        private final String title;
+        private final String hint;
+
+        Change(int slot, Material icon, String title, String hint) {
+            this.slot = slot;
+            this.icon = icon;
+            this.title = title;
+            this.hint = hint;
+        }
+    }
+
+    private static final class DisplayMenu implements InventoryHolder {
+        private Inventory inventory;
+
+        @Override
+        public Inventory getInventory() {
+            return inventory;
+        }
+    }
+
+    final Highlight highlight;
+    private final NamespacedKey picker;
     private final NamespacedKey wand;
     private final NamespacedKey brush;
     private final Map<UUID, State> states = new HashMap<>();
 
-    Editor(Plugin plugin) {
+    Editor(Plugin plugin, java.util.function.BooleanSupplier bedrockReady) {
+        highlight = new Highlight(plugin, bedrockReady);
+        picker = new NamespacedKey(plugin, "picker");
         wand = new NamespacedKey(plugin, "wand");
         brush = new NamespacedKey(plugin, "brush");
     }
@@ -167,6 +211,13 @@ final class Editor implements Listener {
             } else if (event.getClickedBlock() != null) {
                 set(player, left ? 0 : 1, event.getClickedBlock().getLocation());
             }
+        } else if (item.getPersistentDataContainer().has(picker)) {
+            event.setCancelled(true);
+            if (player.isSneaking()) {
+                openDisplayMenu(player);
+            } else {
+                pick(player);
+            }
         } else if (item.getPersistentDataContainer().has(brush)) {
             event.setCancelled(true);
             Block target = player.getTargetBlockExact(64);
@@ -175,6 +226,65 @@ final class Editor implements Listener {
                         item.getPersistentDataContainer().get(brush, PersistentDataType.STRING)));
             }
         }
+    }
+
+    private void pick(Player player) {
+        Display display = Displays.lookedAt(player);
+        State state = state(player);
+        state.display = display == null ? null : display.getUniqueId();
+        player.sendMessage(display == null ? "No display there." : "Display picked. Sneak and use: change it.");
+        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.6f, display == null ? 0.6f : 1.5f);
+    }
+
+    private static Display picked(State state) {
+        return state.display != null && Bukkit.getEntity(state.display) instanceof Display display ? display : null;
+    }
+
+    private void openDisplayMenu(Player player) {
+        DisplayMenu menu = new DisplayMenu();
+        menu.inventory = Bukkit.createInventory(menu, 27, Component.text("Display", NamedTextColor.DARK_AQUA,
+                TextDecoration.BOLD));
+        for (int slot = 0; slot < 27; slot++) {
+            menu.inventory.setItem(slot, icon(Material.LIGHT_BLUE_STAINED_GLASS_PANE, " ", null));
+        }
+        for (Change change : Change.values()) {
+            menu.inventory.setItem(change.slot, icon(change.icon, change.title, change.hint));
+        }
+        player.openInventory(menu.inventory);
+    }
+
+    private void change(Player player, Change change) {
+        State state = state(player);
+        if (change == Change.UNDO) {
+            history(player, state.undo, state.redo);
+            return;
+        }
+        Display display = picked(state);
+        if (display == null) {
+            player.sendMessage("Pick a display first: look at it and use the stick.");
+            return;
+        }
+        Vector offset = step(player.getLocation().getDirection()).multiply(0.25 * state.distance);
+        Location to = display.getLocation().add(offset);
+        BoundingBox area = Displays.block(display);
+        if (change == Change.FORWARD || change == Change.DUPLICATE) {
+            area.union(BoundingBox.of(to.getBlock()));
+        }
+        remember(state, Edits.snapshot(display.getWorld(), area));
+        boolean corner = display instanceof BlockDisplay;
+        switch (change) {
+            case FORWARD -> display.teleport(to);
+            case LEFT -> display.setTransformation(Displays.changed(display.getTransformation(), 15, 1, corner));
+            case RIGHT -> display.setTransformation(Displays.changed(display.getTransformation(), -15, 1, corner));
+            case BIGGER -> display.setTransformation(Displays.changed(display.getTransformation(), 0, 1.1f, corner));
+            case SMALLER -> display.setTransformation(Displays.changed(display.getTransformation(), 0, 1 / 1.1f,
+                    corner));
+            case DUPLICATE -> state.display = display.copy(to).getUniqueId();
+            case REMOVE -> display.remove();
+            default -> throw new IllegalStateException(change.name());
+        }
+        state.edits++;
+        player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.5f, 1.4f);
     }
 
     private void paint(Player player, Block target, Edits.Brush kind) {
@@ -245,13 +355,31 @@ final class Editor implements Listener {
             ItemStack item = player.getInventory().getItemInMainHand();
             boolean holdsWand = !item.isEmpty() && item.getPersistentDataContainer().has(wand);
             boolean holdsBrush = !item.isEmpty() && item.getPersistentDataContainer().has(brush);
-            if (!holdsWand && !holdsBrush || !player.hasPermission("axiombridge.admin")) {
+            boolean holdsPicker = !item.isEmpty() && item.getPersistentDataContainer().has(picker);
+            if (!holdsWand && !holdsBrush && !holdsPicker || !player.hasPermission("axiombridge.admin")) {
+                highlight.hide(player.getUniqueId());
                 continue;
             }
             if (state == null) {
                 state = state(player);
             }
+            if (holdsPicker) {
+                Display picked = picked(state);
+                if (picked == null) {
+                    highlight.hide(player.getUniqueId());
+                } else {
+                    Vector middle = Displays.middle(picked);
+                    var t = picked.getTransformation().getScale();
+                    BoundingBox around = BoundingBox.of(middle, Math.abs(t.x) / 2 + 0.05, Math.abs(t.y) / 2 + 0.05,
+                            Math.abs(t.z) / 2 + 0.05);
+                    highlight.show(player, around, () -> List.of(around));
+                }
+                player.sendActionBar(Component.text(picked == null ? "Look at a display and use the stick"
+                        : "Sneak + use: change the display", NamedTextColor.AQUA));
+                continue;
+            }
             if (holdsBrush) {
+                highlight.hide(player.getUniqueId());
                 Block target = player.getTargetBlockExact(64);
                 if (target != null) {
                     int radius = state.radius;
@@ -271,8 +399,11 @@ final class Editor implements Listener {
             }
             BoundingBox box = selection(state);
             if (box == null || state.corners[0].getWorld() != player.getWorld()) {
+                highlight.hide(player.getUniqueId());
                 continue;
             }
+            World world = player.getWorld();
+            highlight.show(player, box.toString() + state.edits, () -> Highlight.parts(world, box));
             Outline.draw(player, box, Outline.SELECTION, 1f);
             // Where "move" would put it right now.
             Vector offset = step(player.getLocation().getDirection()).multiply(state.distance);
@@ -298,13 +429,25 @@ final class Editor implements Listener {
 
     @EventHandler
     public void onDrag(InventoryDragEvent event) {
-        if (event.getInventory().getHolder() instanceof Menu) {
+        if (event.getInventory().getHolder() instanceof Menu
+                || event.getInventory().getHolder() instanceof DisplayMenu) {
             event.setCancelled(true);
         }
     }
 
     @EventHandler
     public void onMenu(InventoryClickEvent event) {
+        if (event.getWhoClicked() instanceof Player player
+                && event.getInventory().getHolder() instanceof DisplayMenu) {
+            event.setCancelled(true);
+            for (Change change : Change.values()) {
+                if (change.slot == event.getRawSlot()) {
+                    player.closeInventory();
+                    change(player, change);
+                }
+            }
+            return;
+        }
         if (!(event.getInventory().getHolder() instanceof Menu) || !(event.getWhoClicked() instanceof Player player)) {
             return;
         }
@@ -361,6 +504,12 @@ final class Editor implements Listener {
             case UNDO -> history(player, state.undo, state.redo);
             case REDO -> history(player, state.redo, state.undo);
             case PASTE -> paste(player, state);
+            case CUT -> {
+                edit(player, state, Tool.COPY);
+                edit(player, state, Tool.DELETE);
+            }
+            case DISPLAY_STICK -> player.getInventory().addItem(tool(Material.ECHO_SHARD, picker,
+                    "Display stick (use: pick, sneak + use: change)"));
             default -> edit(player, state, tool);
         }
     }
@@ -402,6 +551,7 @@ final class Editor implements Listener {
         }
         to.push(last.again());
         last.restore();
+        states.values().forEach(state -> state.edits++);
         player.sendMessage("Done.");
     }
 
@@ -411,6 +561,7 @@ final class Editor implements Listener {
             state.undo.removeLast();
         }
         state.redo.clear();
+        state.edits++;
     }
 
     private void paste(Player player, State state) {
@@ -472,6 +623,7 @@ final class Editor implements Listener {
             case REPLACE -> Edits.replace(world, box, target, state.chosen);
             case WALLS -> Edits.walls(world, box, state.chosen);
             case HOLLOW -> Edits.hollow(world, box);
+            case DRAIN -> Edits.drain(world, box);
             case OVERLAY -> Edits.overlay(world, box, state.chosen);
             case SPHERE, CYLINDER, PYRAMID -> Edits.shape(world, box, Edits.Shape3d.valueOf(tool.name()),
                     state.chosen);
